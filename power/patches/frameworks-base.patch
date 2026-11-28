@@ -1,9 +1,9 @@
 # dash power and resumed-activity framework hooks
-# Base: adced679019b20628cebd485eeaa46f129da344b
+# Base: 013b0e44d237de5be92071dc99171106b3027945
 
 diff --git a/services/core/java/com/android/server/power/DevicePowerManagerInternal.java b/services/core/java/com/android/server/power/DevicePowerManagerInternal.java
 new file mode 100644
-index 000000000..fbc8f6ab8
+index 0000000..fbc8f6a
 --- /dev/null
 +++ b/services/core/java/com/android/server/power/DevicePowerManagerInternal.java
 @@ -0,0 +1,21 @@
@@ -29,10 +29,10 @@ index 000000000..fbc8f6ab8
 +    public abstract void onFling(int displayId, int durationMs);
 +}
 diff --git a/services/core/java/com/android/server/power/PowerManagerService.java b/services/core/java/com/android/server/power/PowerManagerService.java
-index 212110b9b..f0061a9e7 100644
+index 2cee5fa..b500cab 100644
 --- a/services/core/java/com/android/server/power/PowerManagerService.java
 +++ b/services/core/java/com/android/server/power/PowerManagerService.java
-@@ -1470,11 +1470,36 @@ public final class PowerManagerService extends SystemService
+@@ -1425,11 +1425,36 @@ public final class PowerManagerService extends SystemService
          publishBinderService(Context.POWER_SERVICE, mBinderService, /* allowIsolated= */ false,
                  DUMP_FLAG_PRIORITY_CRITICAL);
          publishLocalService(PowerManagerInternal.class, mLocalService);
@@ -69,7 +69,7 @@ index 212110b9b..f0061a9e7 100644
      @Override
      public void onBootPhase(int phase) {
          if (phase == PHASE_SYSTEM_SERVICES_READY) {
-@@ -4687,6 +4712,7 @@ public final class PowerManagerService extends SystemService
+@@ -4416,6 +4441,7 @@ public final class PowerManagerService extends SystemService
                  Slog.d(TAG, "Setting HAL interactive mode to " + enable);
              }
              mHalInteractiveModeEnabled = enable;
@@ -77,7 +77,7 @@ index 212110b9b..f0061a9e7 100644
              Trace.traceBegin(Trace.TRACE_TAG_POWER, "setHalInteractive(" + enable + ")");
              try {
                  mNativeWrapper.nativeSetPowerMode(Mode.INTERACTIVE, enable);
-@@ -5321,12 +5347,37 @@ public final class PowerManagerService extends SystemService
+@@ -5054,12 +5080,37 @@ public final class PowerManagerService extends SystemService
      }
  
      private boolean setPowerModeInternal(int mode, boolean enabled) {
@@ -121,10 +121,10 @@ index 212110b9b..f0061a9e7 100644
  
      @VisibleForTesting
 diff --git a/services/core/java/com/android/server/wm/ActivityRecord.java b/services/core/java/com/android/server/wm/ActivityRecord.java
-index a536d1916..c7ad687a4 100644
+index 869ee61..99eff2d 100644
 --- a/services/core/java/com/android/server/wm/ActivityRecord.java
 +++ b/services/core/java/com/android/server/wm/ActivityRecord.java
-@@ -515,6 +515,9 @@ public final class ActivityRecord extends WindowToken {
+@@ -497,6 +497,9 @@ public final class ActivityRecord extends WindowToken {
      UriPermissionOwner uriPermissions; // current special URI access perms.
      WindowProcessController app;      // if non-null, hosting application
      private State mState;    // current state we are in
@@ -134,7 +134,7 @@ index a536d1916..c7ad687a4 100644
      private Bundle mIcicle;         // last saved activity state
      private HandoffActivityData mHandoffActivityData; // last saved handoff activity data
      private boolean mHandoffEnabled; // If Handoff is enabled for this activity.
-@@ -4163,6 +4166,7 @@ public final class ActivityRecord extends WindowToken {
+@@ -4094,6 +4097,7 @@ public final class ActivityRecord extends WindowToken {
      }
  
      void detachFromProcess() {
@@ -142,7 +142,7 @@ index a536d1916..c7ad687a4 100644
          if (app != null) {
              app.removeActivity(this, false /* keepAssociation */);
          }
-@@ -5827,6 +5831,9 @@ public final class ActivityRecord extends WindowToken {
+@@ -5755,6 +5759,9 @@ public final class ActivityRecord extends WindowToken {
  
          final State prevState = mState;
          mState = state;
@@ -150,10 +150,10 @@ index a536d1916..c7ad687a4 100644
 +            mAtmService.notifyResumedActivityChanged(this, state == RESUMED);
 +        }
  
- // QTI_BEGIN: 2020-06-27: Core: Passing every activity state change to Servicetracker HAL.
-         callServiceTrackeronActivityStatechange(state, false);
+         final TaskFragment taskFragment = getTaskFragment();
+         if (taskFragment != null) {
 diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java b/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
-index fa8a200da..5add8ef6b 100644
+index fa8a200..5add8ef 100644
 --- a/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/ActivityTaskManagerInternal.java
 @@ -132,6 +132,12 @@ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer
@@ -182,10 +182,10 @@ index fa8a200da..5add8ef6b 100644
       * Returns is the caller has the same uid as the Recents component
       */
 diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
-index 8b2279e9d..afd2d417f 100644
+index d198114..6bed5c1 100644
 --- a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
 +++ b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
-@@ -694,6 +694,10 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+@@ -692,6 +692,10 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
       */
      float mMinPercentageMultiWindowSupportWidth;
  
@@ -196,7 +196,7 @@ index 8b2279e9d..afd2d417f 100644
      final List<ActivityTaskManagerInternal.ScreenObserver> mScreenObservers =
              Collections.synchronizedList(new ArrayList<>());
  
-@@ -6726,6 +6730,37 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+@@ -6702,6 +6706,37 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
          }
      }
  
@@ -234,7 +234,7 @@ index 8b2279e9d..afd2d417f 100644
      final class LocalService extends ActivityTaskManagerInternal {
  
          @Override
-@@ -7022,6 +7057,27 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+@@ -6998,6 +7033,27 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
              mScreenObservers.remove(observer);
          }
  
@@ -263,10 +263,10 @@ index 8b2279e9d..afd2d417f 100644
          public boolean isCallerRecents(int callingUid) {
              return ActivityTaskManagerService.this.isCallerRecents(callingUid);
 diff --git a/services/core/java/com/android/server/wm/DisplayPolicy.java b/services/core/java/com/android/server/wm/DisplayPolicy.java
-index f5b33a688..3ece50958 100644
+index 34106a6..961d653 100644
 --- a/services/core/java/com/android/server/wm/DisplayPolicy.java
 +++ b/services/core/java/com/android/server/wm/DisplayPolicy.java
-@@ -173,6 +173,7 @@ import com.android.internal.util.function.TriFunction;
+@@ -162,6 +162,7 @@ import com.android.internal.util.function.TriFunction;
  import com.android.internal.view.AppearanceRegion;
  import com.android.internal.widget.PointerLocationView;
  import com.android.server.LocalServices;
@@ -274,7 +274,7 @@ index f5b33a688..3ece50958 100644
  import com.android.server.UiModeManagerInternal;
  import com.android.server.UiThread;
  import com.android.server.notification.NotificationManagerInternal;
-@@ -662,6 +663,11 @@ public class DisplayPolicy {
+@@ -566,6 +567,11 @@ public class DisplayPolicy {
                          mService.mPowerManagerInternal.setPowerBoost(
                                  Boost.INTERACTION, duration);
                      }
@@ -287,6 +287,7 @@ index f5b33a688..3ece50958 100644
  
                  @Override
 diff --git a/services/proguard.flags b/services/proguard.flags
+index 69ea93f..bcbb74b 100644
 --- a/services/proguard.flags
 +++ b/services/proguard.flags
 @@ -14,6 +14,17 @@

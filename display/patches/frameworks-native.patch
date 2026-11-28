@@ -1,0 +1,33 @@
+diff --git a/libs/ui/Gralloc5.cpp b/libs/ui/Gralloc5.cpp
+index d4ec87d..0c57d21 100644
+--- a/libs/ui/Gralloc5.cpp
++++ b/libs/ui/Gralloc5.cpp
+@@ -141,6 +141,28 @@ template <StandardMetadataType T>
+ static auto getStandardMetadata(AIMapper *mapper, buffer_handle_t bufferHandle)
+         -> decltype(StandardMetadata<T>::value::decode(nullptr, 0)) {
+     using Value = typename StandardMetadata<T>::value;
++    if constexpr (T == StandardMetadataType::SMPTE2094_50) {
++        // The mapper and its supported metadata list are fixed for this libui instance.
++        static const bool gettable = [mapper] {
++            const AIMapper_MetadataTypeDescription* descriptions = nullptr;
++            size_t count = 0;
++            const auto error = mapper->v5.listSupportedMetadataTypes(&descriptions, &count);
++            if (error != AIMAPPER_ERROR_NONE) {
++                ALOGW("Failed to query SMPTE2094_50 support: %d", error);
++                return false;
++            }
++            for (size_t i = 0; i < count; ++i) {
++                const auto& description = descriptions[i];
++                if (description.isGettable &&
++                    description.metadataType.value == static_cast<int64_t>(T) &&
++                    strcmp(description.metadataType.name, kStandardMetadataName) == 0) {
++                    return true;
++                }
++            }
++            return false;
++        }();
++        if (!gettable) return std::nullopt;
++    }
+     // TODO: Tune for common-case better
+     FatVector<uint8_t, 128> buffer;
+     int32_t sizeRequired = mapper->v5.getStandardMetadata(bufferHandle, static_cast<int64_t>(T),

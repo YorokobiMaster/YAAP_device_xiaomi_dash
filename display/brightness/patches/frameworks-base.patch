@@ -1,11 +1,11 @@
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index e6c5b11945c1cd0a7643c286526c7c10e74e0cf2..0fb3c931c92e6e5c9e571d0f967460d8f443479f 100644
+index 53ba482..1394c19 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
-@@ -6138,6 +6138,11 @@
+@@ -6126,6 +6126,11 @@
           auto-brightness. If unset, then it just gets the default sensor of type TYPE_LIGHT. -->
      <string name="config_displayLightSensorType" translatable="false" />
-
+ 
 +    <!-- Optional system-server device policies for the default internal display. -->
 +    <string name="config_deviceAmbientPolicy" translatable="false" />
 +    <string name="config_deviceBrightnessPolicy" translatable="false" />
@@ -13,39 +13,39 @@ index e6c5b11945c1cd0a7643c286526c7c10e74e0cf2..0fb3c931c92e6e5c9e571d0f967460d8
 +
      <!-- Whether or not to enable automatic heap dumps for the system server on debuggable builds. -->
      <bool name="config_debugEnableAutomaticSystemServerHeapDumps">false</bool>
-
+ 
 diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
-index adb5a2b141867fb564c24ae84ef76e8c5ff987e4..e0e80625244ada20856dd1f1b71fbb44dffe3235 100644
+index 5edcad5..b66cc7a 100644
 --- a/core/res/res/values/symbols.xml
 +++ b/core/res/res/values/symbols.xml
-@@ -4794,6 +4794,9 @@
-
+@@ -4760,6 +4760,9 @@
+ 
    <!-- For Auto-Brightness -->
    <java-symbol type="string" name="config_displayLightSensorType" />
 +  <java-symbol type="string" name="config_deviceAmbientPolicy" />
 +  <java-symbol type="string" name="config_deviceBrightnessPolicy" />
 +  <java-symbol type="string" name="config_deviceBrightnessRampPolicy" />
-
+ 
    <java-symbol type="dimen" name="notification_min_height" />
-
+ 
 diff --git a/services/core/java/com/android/server/display/AutomaticBrightnessController.java b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
-index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b905fc6ec6 100644
+index dfe61ce..cd5f4da 100644
 --- a/services/core/java/com/android/server/display/AutomaticBrightnessController.java
 +++ b/services/core/java/com/android/server/display/AutomaticBrightnessController.java
-@@ -206,7 +206,9 @@ public class AutomaticBrightnessController {
-
+@@ -224,7 +224,9 @@ public class AutomaticBrightnessController {
+ 
      // The ambient light level threshold at which to brighten or darken the screen.
      private float mAmbientBrighteningThreshold;
 +    private float mAmbientSmallBrighteningThreshold;
      private float mAmbientDarkeningThreshold;
 +    private long mSmallBrighteningLightDebounceConfig;
-
+ 
      // The last brightness value prior to passing the darkening or brightening threshold.
      private float mPreThresholdBrightness;
-@@ -290,6 +292,15 @@ public class AutomaticBrightnessController {
-
-     private final DisplayManagerFlags mDisplayManagerFlags;
-
+@@ -310,6 +312,15 @@ public class AutomaticBrightnessController {
+ 
+     private final SettingsObserver mSettingsObserver;
+     private int mUserMinBrightness = 0;
 +    private DeviceAmbientPolicy mDeviceAmbientPolicy;
 +    private boolean mDeviceAmbientPolicyActive;
 +    private boolean mDeviceAmbientPolicyFailed;
@@ -55,19 +55,19 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
 +    private long mLightSensorSessionStart;
 +    private long mLastPrimaryEventTime = Long.MIN_VALUE;
 +
+ 
      AutomaticBrightnessController(Callbacks callbacks, Looper looper,
              SensorManager sensorManager, Sensor lightSensor,
-             SparseArray<BrightnessMappingStrategy> brightnessMappingStrategyMap,
-@@ -478,6 +489,7 @@ public class AutomaticBrightnessController {
+@@ -508,6 +519,7 @@ public class AutomaticBrightnessController {
              prepareBrightnessAdjustmentSample();
          }
          changed |= setLightSensorEnabled(enable);
 +        updateDeviceAmbientPolicyState();
-
+ 
          boolean isBrightnessThrottled = mBrightnessClamperController.isThrottled();
          if (mIsBrightnessThrottled != isBrightnessThrottled) {
-@@ -493,6 +505,154 @@ public class AutomaticBrightnessController {
-
+@@ -530,6 +542,154 @@ public class AutomaticBrightnessController {
+ 
      public void stop() {
          setLightSensorEnabled(false);
 +        updateDeviceAmbientPolicyState();
@@ -219,9 +219,9 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
 +        mSmallBrighteningLightDebounceConfig = isInIdleMode()
 +                ? mBrighteningLightDebounceConfigIdle : mBrighteningLightDebounceConfig;
      }
-
+ 
      public boolean hasUserDataPoints() {
-@@ -662,6 +822,15 @@ public class AutomaticBrightnessController {
+@@ -699,6 +859,15 @@ public class AutomaticBrightnessController {
          ipw.println("mAmbientLightRingBuffer=" + mAmbientLightRingBuffer);
          ipw.println("mScreenAutoBrightness=" + mScreenAutoBrightness);
          ipw.println("mDisplayPolicy=" + DisplayPowerRequest.policyToString(mDisplayPolicy));
@@ -235,9 +235,9 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
 +            mDeviceAmbientPolicy.dump(ipw);
 +        }
          ipw.println("mShortTermModel=");
-
+ 
          mShortTermModel.dump(ipw);
-@@ -721,6 +890,9 @@ public class AutomaticBrightnessController {
+@@ -758,6 +927,9 @@ public class AutomaticBrightnessController {
              if (!mLightSensorEnabled) {
                  mLightSensorEnabled = true;
                  mLightSensorEnableTime = mClock.uptimeMillis();
@@ -247,7 +247,7 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
                  mCurrentLightSensorRate = mInitialLightSensorRate;
                  registerForegroundAppUpdater();
                  mSensorManager.registerListener(mLightSensorListener, mLightSensor,
-@@ -729,6 +901,7 @@ public class AutomaticBrightnessController {
+@@ -766,6 +938,7 @@ public class AutomaticBrightnessController {
              }
          } else if (mLightSensorEnabled) {
              mLightSensorEnabled = false;
@@ -255,9 +255,9 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
              mAmbientLuxValid = !mResetAmbientLuxAfterWarmUpConfig;
              if (!mAmbientLuxValid) {
                  mPreThresholdLux = INVALID_LUX;
-@@ -878,16 +1051,31 @@ public class AutomaticBrightnessController {
+@@ -915,16 +1088,31 @@ public class AutomaticBrightnessController {
      }
-
+ 
      private long nextAmbientLightBrighteningTransition(long time) {
 +        return nextAmbientLightBrighteningTransition(time, mAmbientBrighteningThreshold,
 +                isInIdleMode()
@@ -288,18 +288,18 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
 -                ? mBrighteningLightDebounceConfigIdle : mBrighteningLightDebounceConfig);
 +        return earliestValidTime + debounce;
      }
-
+ 
      private long nextAmbientLightDarkeningTransition(long time) {
-@@ -910,6 +1098,8 @@ public class AutomaticBrightnessController {
+@@ -947,6 +1135,8 @@ public class AutomaticBrightnessController {
      }
-
+ 
      private void updateAmbientLux(long time) {
 +        if (!mLightSensorEnabled) return;
 +        if (mAmbientLightRingBuffer.size() == 0) return;
          // If the light sensor was just turned on then immediately update our initial
          // estimate of the current ambient light level.
          if (!mAmbientLuxValid) {
-@@ -925,18 +1115,44 @@ public class AutomaticBrightnessController {
+@@ -962,18 +1152,44 @@ public class AutomaticBrightnessController {
                          timeWhenSensorWarmedUp);
                  return;
              }
@@ -340,7 +340,7 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
 +                updateAutoBrightness(true /* sendUpdate */, false /* isManuallySet */);
 +            }
          }
-
+ 
 -        long nextBrightenTransition = nextAmbientLightBrighteningTransition(time);
 -        long nextDarkenTransition = nextAmbientLightDarkeningTransition(time);
 +        long nextBrightenTransition;
@@ -348,7 +348,7 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
          // Essentially, we calculate both a slow ambient lux, to ensure there's a true long-term
          // change in lighting conditions, and a fast ambient lux to determine what the new
          // brightness situation is since the slow lux can be quite slow to converge.
-@@ -947,15 +1163,36 @@ public class AutomaticBrightnessController {
+@@ -984,15 +1200,36 @@ public class AutomaticBrightnessController {
          // the fast value still.
          mSlowAmbientLux = calculateAmbientLux(time, mAmbientLightHorizonLong);
          mFastAmbientLux = calculateAmbientLux(time, mAmbientLightHorizonShort);
@@ -356,7 +356,7 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
 +                ? nextMainLightBrighteningTransition(time)
 +                : nextAmbientLightBrighteningTransition(time);
 +        nextDarkenTransition = nextAmbientLightDarkeningTransition(time);
-
+ 
 -        if ((mSlowAmbientLux >= mAmbientBrighteningThreshold
 +        if (mDeviceAmbientPolicyActive || (mSlowAmbientLux >= mAmbientBrighteningThreshold
                  && mFastAmbientLux >= mAmbientBrighteningThreshold
@@ -388,7 +388,7 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
              if (mLoggingEnabled) {
                  Slog.d(TAG, "updateAmbientLux: "
                          + ((mFastAmbientLux > mPreThresholdLux) ? "Brightened" : "Darkened") + ": "
-@@ -964,8 +1201,12 @@ public class AutomaticBrightnessController {
+@@ -1001,8 +1238,12 @@ public class AutomaticBrightnessController {
                          + "mAmbientLightRingBuffer=" + mAmbientLightRingBuffer + ", "
                          + "mAmbientLux=" + mAmbientLux);
              }
@@ -403,7 +403,7 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
              nextDarkenTransition = nextAmbientLightDarkeningTransition(time);
          }
          long nextTransitionTime = Math.min(nextDarkenTransition, nextBrightenTransition);
-@@ -1233,6 +1474,7 @@ public class AutomaticBrightnessController {
+@@ -1295,6 +1536,7 @@ public class AutomaticBrightnessController {
              resetShortTermModel();
              mCurrentBrightnessMapper = mBrightnessMappingStrategyMap.get(mode);
          }
@@ -411,10 +411,10 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
          if (sendUpdate) {
              update();
          } else {
-@@ -1432,26 +1674,34 @@ public class AutomaticBrightnessController {
+@@ -1494,26 +1736,34 @@ public class AutomaticBrightnessController {
          }
      }
-
+ 
 -    private final SensorEventListener mLightSensorListener = new SensorEventListener() {
 -        @Override
 -        public void onSensorChanged(SensorEvent event) {
@@ -442,7 +442,7 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
                  handleLightSensorEvent(time, lux);
              }
 -        }
-
+ 
 -        @Override
 -        public void onAccuracyChanged(Sensor sensor, int accuracy) {
 -            // Not used.
@@ -454,549 +454,12 @@ index e2fc57655634eab447bf8ef8d1841b708ca21bf5..ddcaa78fb1d22a60f920fc76eff902b9
 +            }
 +        };
 +    }
-
-     // Call back whenever the tasks stack changes, which includes tasks being created, removed, and
-     // moving to top.
-diff --git a/services/core/java/com/android/server/display/DisplayPowerController.java b/services/core/java/com/android/server/display/DisplayPowerController.java
-index 1a24d607f9e10ccb3652d504c99847b70d4d35e8..e7ae004d49eeda29a391e91126ece23800e9871c 100644
---- a/services/core/java/com/android/server/display/DisplayPowerController.java
-+++ b/services/core/java/com/android/server/display/DisplayPowerController.java
-@@ -386,6 +386,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-     private final BrightnessRangeController mBrightnessRangeController;
-
-     private final BrightnessClamperController mBrightnessClamperController;
-+    private DeviceBrightnessPolicy mDeviceBrightnessPolicy;
-+    private boolean mDeviceBrightnessPolicyConfigured;
-+    private DeviceBrightnessRampPolicy mDeviceBrightnessRampPolicy;
-
-     private final Runnable mOnBrightnessChangeRunnable;
-
-@@ -973,6 +976,33 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-     }
-
-     private void initialize(int displayState) {
-+        if (mDisplayId == Display.DEFAULT_DISPLAY && mIsDisplayInternal) {
-+            String name = mContext.getString(R.string.config_deviceBrightnessPolicy);
-+            mDeviceBrightnessPolicyConfigured = !name.isEmpty();
-+            if (mDeviceBrightnessPolicyConfigured) {
-+                try {
-+                    mDeviceBrightnessPolicy = (DeviceBrightnessPolicy) mContext.getClassLoader()
-+                            .loadClass(name).getConstructor(Context.class, Handler.class,
-+                                    Runnable.class)
-+                            .newInstance(mContext, mHandler, (Runnable) this::sendUpdatePowerState);
-+                } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-+                    Slog.e(mTag, "Unable to load device brightness policy; HBM disabled", e);
-+                }
-+            }
-+        }
-+        if (mDisplayId == Display.DEFAULT_DISPLAY && mIsDisplayInternal) {
-+            String name = mContext.getString(R.string.config_deviceBrightnessRampPolicy);
-+            if (!name.isEmpty()) {
-+                try {
-+                    mDeviceBrightnessRampPolicy = (DeviceBrightnessRampPolicy) mContext
-+                            .getClassLoader().loadClass(name)
-+                            .getConstructor(Context.class, DisplayDeviceConfig.class)
-+                            .newInstance(mContext, mDisplayDeviceConfig);
-+                } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-+                    Slog.e(mTag, "Unable to load device brightness ramp policy", e);
-+                }
-+            }
-+        }
-         mPowerState = mInjector.getDisplayPowerState(mBlanker,
-                 mColorFadeEnabled ? new ColorFade(mDisplayId) : null, mDisplayId, displayState);
-
-@@ -1151,6 +1181,20 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-                     screenBrightnessThresholdsIdle, mContext, mBrightnessRangeController,
-                     mBrightnessClamperController, mDisplayDeviceConfig.getAmbientHorizonShort(),
-                     mDisplayDeviceConfig.getAmbientHorizonLong(), userLux, userNits, mFlags);
-+            if (mDisplayId == Display.DEFAULT_DISPLAY && mIsDisplayInternal) {
-+                String name = context.getString(R.string.config_deviceAmbientPolicy);
-+                if (!name.isEmpty()) {
-+                    try {
-+                        DeviceAmbientPolicy policy = (DeviceAmbientPolicy) context.getClassLoader()
-+                                .loadClass(name).getConstructor(Context.class, SensorManager.class,
-+                                        Handler.class)
-+                                .newInstance(context, mSensorManager, handler);
-+                        mAutomaticBrightnessController.setDeviceAmbientPolicy(policy);
-+                    } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-+                        Slog.e(mTag, "Unable to load device ambient policy", e);
-+                    }
-+                }
-+            }
-             mDisplayBrightnessController.setUpAutoBrightness(
-                     mAutomaticBrightnessController, mSensorManager, mDisplayDeviceConfig, mHandler,
-                     defaultModeBrightnessMapper, mIsEnabled, mLeadDisplayId);
-@@ -1161,6 +1205,55 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-         }
-     }
-
-+    private void updateDeviceBrightnessCaps(int state, float ambientLux) {
-+        if (!mDeviceBrightnessPolicyConfigured) return;
-+        DeviceBrightnessPolicy.Limits limits = DeviceBrightnessPolicy.Limits.UNAVAILABLE;
-+        if (mDeviceBrightnessPolicy != null) {
-+            try {
-+                mDeviceBrightnessPolicy.update(state == Display.STATE_ON,
-+                        mAutomaticBrightnessStrategy.isAutoBrightnessEnabled(), ambientLux,
-+                        mBrightnessClamperController.isHdrLayerPresent());
-+                limits = mDeviceBrightnessPolicy.getLimits();
-+            } catch (RuntimeException e) {
-+                Slog.e(mTag, "Device brightness policy failed; device caps unavailable", e);
-+                stopDeviceBrightnessPolicy();
-+            }
-+        }
-+        float normal = mBrightnessRangeController.getNormalBrightnessMax();
-+        float thermal = deviceCapFromNits(limits.thermalMaxNits(), PowerManager.BRIGHTNESS_MAX);
-+        float sdr = deviceCapFromNits(limits.sdrMaxNits(), PowerManager.BRIGHTNESS_MAX);
-+        float hdr = deviceCapFromBrightness(limits.hdrMaxBrightness(), normal);
-+        mBrightnessClamperController.setDeviceBrightnessCaps(thermal, sdr, hdr);
-+    }
-+
-+    private void stopDeviceBrightnessPolicy() {
-+        DeviceBrightnessPolicy policy = mDeviceBrightnessPolicy;
-+        mDeviceBrightnessPolicy = null;
-+        if (policy == null) return;
-+        try {
-+            policy.stop();
-+        } catch (RuntimeException e) {
-+            Slog.e(mTag, "Device brightness policy cleanup failed", e);
-+        }
-+    }
-+
-+    private float deviceCapFromNits(float nits, float normal) {
-+        return deviceCapFromNits(nits, normal, mDisplayDeviceConfig);
-+    }
-+
-+    @VisibleForTesting
-+    static float deviceCapFromNits(float nits, float normal, DisplayDeviceConfig config) {
-+        if (nits == Float.POSITIVE_INFINITY) return PowerManager.BRIGHTNESS_MAX;
-+        if (!Float.isFinite(nits) || nits < 0) return normal;
-+        float cap = config.getBrightnessFromBacklight(config.getBacklightFromNits(nits));
-+        return BrightnessUtils.isValidBrightnessValue(cap) ? cap : normal;
-+    }
-+
-+    private float deviceCapFromBrightness(float brightness, float fallback) {
-+        if (brightness == Float.POSITIVE_INFINITY) return PowerManager.BRIGHTNESS_MAX;
-+        return BrightnessUtils.isValidBrightnessValue(brightness) ? brightness : fallback;
-+    }
-+
-     private void loadBrightnessRampRates() {
-         mBrightnessRampRateFastDecrease = mDisplayDeviceConfig.getBrightnessRampFastDecrease();
-         mBrightnessRampRateFastIncrease = mDisplayDeviceConfig.getBrightnessRampFastIncrease();
-@@ -1274,6 +1367,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-         mDisplayPowerProximityStateController.cleanup();
-         mBrightnessRangeController.stop();
-         mBrightnessClamperController.stop();
-+        stopDeviceBrightnessPolicy();
-         mDisplayBrightnessReporter.stop();
-         mHandler.removeCallbacksAndMessages(null);
-
-@@ -1426,6 +1520,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-         // Note throttling effectively changes the allowed brightness range, so, similarly to HBM,
-         // we broadcast this change through setting.
-         final float unthrottledBrightnessState = rawBrightnessState;
-+        updateDeviceBrightnessCaps(state, ambientLux);
-         DisplayBrightnessState clampedState = mBrightnessClamperController.clamp(
-                 displayBrightnessState, mPowerRequest,
-                 brightnessState, slowChange, /* displayState= */ state);
-@@ -1533,6 +1628,14 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-                 mBrightnessReasonTemp.addModifier(BrightnessReason.MODIFIER_HDR);
-             }
-
-+            if (mDeviceBrightnessPolicyConfigured) {
-+                // Legacy HBM HDR is calculated after native modifiers; do not let it escape
-+                // the device or native thermal maximum. This does not alter FOD vendor extCmd.
-+                animateValue = Math.min(animateValue, Math.min(clampedState.getMaxBrightness(),
-+                        mBrightnessClamperController.getDeviceHdrBrightnessCap()));
-+                hdrBrightness = animateValue;
-+            }
-+
-             // if doze or suspend state is requested, we want to finish brightnes animation fast
-             // to allow state animation to start
-             if (mPowerRequest.policy == POLICY_DOZE
-@@ -1583,7 +1686,17 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-                     } else {
-                         rampSpeed = mBrightnessRampRateFastDecrease;
-                     }
--                    animateScreenBrightness(animateValue, sdrAnimateValue, rampSpeed);
-+                    final boolean armDeviceRampPolicy = mDeviceBrightnessRampPolicy != null
-+                            && mDisplayId == Display.DEFAULT_DISPLAY
-+                            && mIsDisplayInternal
-+                            && mBrightnessReasonTemp.getReason()
-+                            == BrightnessReason.REASON_AUTOMATIC
-+                            && mBrightnessReasonTemp.getModifier() == 0
-+                            && slowChange
-+                            && !isHdrOnlyChange;
-+                    animateScreenBrightness(animateValue, sdrAnimateValue, rampSpeed,
-+                            /* ignoreAnimationLimits = */false,
-+                            armDeviceRampPolicy ? mDeviceBrightnessRampPolicy : null);
-                 }
-             }
-
-@@ -2169,14 +2282,23 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-
-     private void animateScreenBrightness(float target, float sdrTarget, float rate,
-             boolean ignoreAnimationLimits) {
-+        animateScreenBrightness(target, sdrTarget, rate, ignoreAnimationLimits, null);
-+    }
-+
-+    private void animateScreenBrightness(float target, float sdrTarget, float rate,
-+            boolean ignoreAnimationLimits, @Nullable DeviceBrightnessRampPolicy rampPolicy) {
-         if (DEBUG) {
-             Slog.d(mTag, "Animating brightness: target=" + target + ", sdrTarget=" + sdrTarget
-                     + ", rate=" + rate);
-         }
-         float luxDelta = mAutomaticBrightnessController == null ? INVALID_LUX
-                 : mAutomaticBrightnessController.getLuxDelta();
--        if (mScreenBrightnessRampAnimator.animateTo(target, sdrTarget, rate,
--                ignoreAnimationLimits, luxDelta)) {
-+        boolean changed = rampPolicy == null
-+                ? mScreenBrightnessRampAnimator.animateTo(target, sdrTarget, rate,
-+                        ignoreAnimationLimits, luxDelta)
-+                : mScreenBrightnessRampAnimator.animateTo(target, sdrTarget, rate,
-+                        ignoreAnimationLimits, luxDelta, rampPolicy);
-+        if (changed) {
-             Trace.traceCounter(Trace.TRACE_TAG_POWER, "TargetScreenBrightness", (int) target);
-
-             String propertyKey = "debug.tracing.screen_brightness";
-@@ -2633,6 +2755,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
-         if (mBrightnessClamperController != null) {
-             mBrightnessClamperController.dump(ipw);
-         }
-+        if (mDeviceBrightnessPolicy != null) mDeviceBrightnessPolicy.dump(ipw);
-
-         pw.println();
-         if (mBrightnessRangeController != null) {
-diff --git a/services/core/java/com/android/server/display/RampAnimator.java b/services/core/java/com/android/server/display/RampAnimator.java
-index 1d8d0823f6c4e69cfcba6d5aa4270bfe831418cb..171b10190312fd7db9ad06ade67fcd1df4b96250 100644
---- a/services/core/java/com/android/server/display/RampAnimator.java
-+++ b/services/core/java/com/android/server/display/RampAnimator.java
-@@ -49,6 +49,10 @@ class RampAnimator<T> {
-     // target in linear space
-     private float mTargetLinearValue;
-     private float mRate;
-+    @Nullable
-+    private DeviceBrightnessRampPolicy mDeviceBrightnessRampPolicy;
-+    private float mTransitionStartLinearValue;
-+    private float mAnimatedLinearValue;
-     private float mAnimationIncreaseMaxTimeSecs;
-     private float mAnimationDecreaseMaxTimeSecs;
-
-@@ -117,6 +121,11 @@ class RampAnimator<T> {
-      */
-     boolean setAnimationTarget(float targetLinear, float rate, boolean ignoreAnimationLimits,
-             float luxDelta) {
-+        return setAnimationTarget(targetLinear, rate, ignoreAnimationLimits, luxDelta, null);
-+    }
-+
-+    boolean setAnimationTarget(float targetLinear, float rate, boolean ignoreAnimationLimits,
-+            float luxDelta, @Nullable DeviceBrightnessRampPolicy deviceBrightnessRampPolicy) {
-         float maxIncreaseTimeSecs = 0;
-         float maxDecreaseTimeSecs = 0;
-         if (!ignoreAnimationLimits) {
-@@ -131,12 +140,20 @@ class RampAnimator<T> {
-                 maxDecreaseTimeSecs = mAnimationDecreaseMaxTimeSecs;
-             }
-         }
--        return setAnimationTarget(targetLinear, rate, maxIncreaseTimeSecs, maxDecreaseTimeSecs);
-+        return setAnimationTarget(targetLinear, rate, maxIncreaseTimeSecs, maxDecreaseTimeSecs,
-+                deviceBrightnessRampPolicy);
-     }
-
-     private boolean setAnimationTarget(float targetLinear, float rate,
--            float maxIncreaseTimeSecs, float maxDecreaseTimeSecs) {
--        mCurrentRampGamma = targetLinear > BrightnessUtils.convertGammaToLinear(mCurrentValue)
-+            float maxIncreaseTimeSecs, float maxDecreaseTimeSecs,
-+            @Nullable DeviceBrightnessRampPolicy deviceBrightnessRampPolicy) {
-+        final boolean rebaseDeviceRamp = mDeviceBrightnessRampPolicy != null
-+                || deviceBrightnessRampPolicy != null;
-+        // The property is in physical linear brightness. Preserve it when entering/leaving the
-+        // device path, including when A17 selects a different ramp gamma after a reversal.
-+        final float currentLinear = rebaseDeviceRamp && !mFirstTime
-+                ? mProperty.get(mObject) : BrightnessUtils.convertGammaToLinear(mCurrentValue);
-+        mCurrentRampGamma = targetLinear > currentLinear
-                 ? mBrighteningRampGamma : mDarkeningRampGamma;
-         final float target;
-         // Convert the target from the linear into the HLG space.
-@@ -147,9 +164,19 @@ class RampAnimator<T> {
-             mCurrentRampGamma = 1.0f;
-             target = BrightnessUtils.convertLinearToGamma(targetLinear);
-         }
-+        final boolean changed = (mTargetHlgValue != target);
-+        if (rebaseDeviceRamp && !mFirstTime) {
-+            mCurrentValue = convertLinearToAnimationSpace(currentLinear);
-+            mAnimatedValue = mCurrentValue;
-+            mAnimatedLinearValue = currentLinear;
-+        }
-+        if (changed || deviceBrightnessRampPolicy == null) {
-+            mDeviceBrightnessRampPolicy = null;
-+        }
-
-         // Immediately jump to the target the first time.
-         if (mFirstTime || rate <= 0) {
-+            mDeviceBrightnessRampPolicy = null;
-             if (mFirstTime || target != mCurrentValue) {
-                 mFirstTime = false;
-                 mRate = 0;
-@@ -186,10 +213,19 @@ class RampAnimator<T> {
-             mRate = rate;
-         }
-
--        final boolean changed = (mTargetHlgValue != target);
-         mTargetHlgValue = target;
-         mTargetLinearValue = targetLinear;
-
-+        if (changed && target != mCurrentValue && deviceBrightnessRampPolicy != null) {
-+            mTransitionStartLinearValue = currentLinear;
-+            final float initialRate = getDeviceRate(deviceBrightnessRampPolicy,
-+                    currentLinear, currentLinear, targetLinear);
-+            if (isValidDeviceRate(initialRate)) {
-+                mDeviceBrightnessRampPolicy = deviceBrightnessRampPolicy;
-+                mAnimatedLinearValue = currentLinear;
-+            }
-+        }
-+
-         // Start animating.
-         if (!mAnimating && target != mCurrentValue) {
-             mAnimating = true;
-@@ -223,24 +259,54 @@ class RampAnimator<T> {
-         mProperty.setValue(mObject, linearVal);
-     }
-
-+    private float convertLinearToAnimationSpace(float linearValue) {
-+        return BrightnessUtils.convertLinearToGamma(
-+                (float) Math.pow(linearValue, 1.0f / mCurrentRampGamma));
-+    }
-+
-     void performNextAnimationStep(long frameTimeNanos) {
-         final float timeDelta = (frameTimeNanos - mLastFrameTimeNanos) * 0.000000001f;
-         mLastFrameTimeNanos = frameTimeNanos;
-
--        // Advance the animated value towards the target at the specified rate
--        // and clamp to the target. This gives us the new current value but
--        // we keep the animated value around to allow for fractional increments
--        // towards the target.
--        final float scale = ValueAnimator.getDurationScale();
--        if (scale == 0) {
--            // Animation off.
--            mAnimatedValue = mTargetHlgValue;
--        } else {
--            final float amount = timeDelta * mRate / scale;
--            if (mTargetHlgValue > mCurrentValue) {
--                mAnimatedValue = Math.min(mAnimatedValue + amount, mTargetHlgValue);
-+        boolean usedDeviceRate = false;
-+        if (mDeviceBrightnessRampPolicy != null) {
-+            final float currentLinear = mAnimatedLinearValue;
-+            final float deviceRate = getDeviceRate(mDeviceBrightnessRampPolicy,
-+                    mTransitionStartLinearValue, currentLinear, mTargetLinearValue);
-+            if (isValidDeviceRate(deviceRate)) {
-+                final float scale = ValueAnimator.getDurationScale();
-+                if (scale == 0) {
-+                    mAnimatedLinearValue = mTargetLinearValue;
-+                } else {
-+                    final float amount = timeDelta * deviceRate / scale;
-+                    mAnimatedLinearValue = mTargetLinearValue > currentLinear
-+                            ? Math.min(currentLinear + amount, mTargetLinearValue)
-+                            : Math.max(currentLinear - amount, mTargetLinearValue);
-+                }
-+                mAnimatedValue = mAnimatedLinearValue == mTargetLinearValue
-+                        ? mTargetHlgValue : convertLinearToAnimationSpace(mAnimatedLinearValue);
-+                usedDeviceRate = true;
-+            } else {
-+                mDeviceBrightnessRampPolicy = null;
-+            }
-+        }
-+
-+        if (!usedDeviceRate) {
-+            // Advance the animated value towards the target at the specified rate
-+            // and clamp to the target. This gives us the new current value but
-+            // we keep the animated value around to allow for fractional increments
-+            // towards the target.
-+            final float scale = ValueAnimator.getDurationScale();
-+            if (scale == 0) {
-+                // Animation off.
-+                mAnimatedValue = mTargetHlgValue;
-             } else {
--                mAnimatedValue = Math.max(mAnimatedValue - amount, mTargetHlgValue);
-+                final float amount = timeDelta * mRate / scale;
-+                if (mTargetHlgValue > mCurrentValue) {
-+                    mAnimatedValue = Math.min(mAnimatedValue + amount, mTargetHlgValue);
-+                } else {
-+                    mAnimatedValue = Math.max(mAnimatedValue - amount, mTargetHlgValue);
-+                }
-             }
-         }
-         final float oldCurrentValue = mCurrentValue;
-@@ -253,6 +319,19 @@ class RampAnimator<T> {
-         }
-     }
-
-+    private float getDeviceRate(DeviceBrightnessRampPolicy policy, float startLinear,
-+            float currentLinear, float targetLinear) {
-+        try {
-+            return policy.getRate(mProperty.getName(), startLinear, currentLinear, targetLinear);
-+        } catch (RuntimeException e) {
-+            return Float.NaN;
-+        }
-+    }
-+
-+    private static boolean isValidDeviceRate(float rate) {
-+        return Float.isFinite(rate) && rate > 0.0f;
-+    }
-+
-     public interface Listener {
-         void onAnimationEnd();
-     }
-@@ -318,10 +397,17 @@ class RampAnimator<T> {
-          */
-         public boolean animateTo(float linearFirstTarget, float linearSecondTarget, float rate,
-                 boolean ignoreAnimationLimits, float luxDelta) {
-+            return animateTo(linearFirstTarget, linearSecondTarget, rate, ignoreAnimationLimits,
-+                    luxDelta, null);
-+        }
-+
-+        public boolean animateTo(float linearFirstTarget, float linearSecondTarget, float rate,
-+                boolean ignoreAnimationLimits, float luxDelta,
-+                @Nullable DeviceBrightnessRampPolicy deviceBrightnessRampPolicy) {
-             boolean animationTargetChanged = mFirst.setAnimationTarget(linearFirstTarget, rate,
--                    ignoreAnimationLimits, luxDelta);
-+                    ignoreAnimationLimits, luxDelta, deviceBrightnessRampPolicy);
-             animationTargetChanged |= mSecond.setAnimationTarget(linearSecondTarget, rate,
--                    ignoreAnimationLimits, luxDelta);
-+                    ignoreAnimationLimits, luxDelta, deviceBrightnessRampPolicy);
-             boolean shouldBeAnimating = isAnimating();
-
-             if (shouldBeAnimating != mAwaitingCallback) {
-diff --git a/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java b/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java
-index 48400a0a4a7300bcf2bb71e527ca940433897b7a..ed9fa63568028d82e5672934dda2f058647c48aa 100644
---- a/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java
-+++ b/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java
-@@ -93,6 +93,39 @@ public class BrightnessClamperController {
-             };
-
-     private volatile boolean mStarted = false;
-+    private float mDeviceThermalCap = PowerManager.BRIGHTNESS_MAX;
-+    private float mDeviceSdrCap = PowerManager.BRIGHTNESS_MAX;
-+    private float mDeviceHdrCap = PowerManager.BRIGHTNESS_MAX;
-+    private boolean mDeviceCapChanged;
-+    private boolean mDeviceCapsConfigured;
-+
-+    /** Device limits participate in the native range, after all native modifiers. */
-+    public void setDeviceBrightnessCaps(float thermalCap, float sdrCap, float hdrCap) {
-+        mDeviceCapsConfigured = true;
-+        if (mDeviceThermalCap == thermalCap && mDeviceSdrCap == sdrCap
-+                && mDeviceHdrCap == hdrCap) return;
-+        mDeviceCapChanged = thermalCap < mDeviceThermalCap || sdrCap < mDeviceSdrCap
-+                || hdrCap < mDeviceHdrCap;
-+        mDeviceThermalCap = thermalCap;
-+        mDeviceSdrCap = sdrCap;
-+        mDeviceHdrCap = hdrCap;
-+        recalculateModifiersState();
-+    }
-+
-+    /** Also used by DPC's legacy HBM HDR path, which runs after clamp(). */
-+    public float getDeviceHdrBrightnessCap() {
-+        return Math.min(mDeviceThermalCap, mDeviceHdrCap);
-+    }
-+
-+    /** Raw SurfaceFlinger HDR-layer presence, independent of whether HDR boost is enabled. */
-+    public boolean isHdrLayerPresent() {
-+        for (BrightnessStateModifier modifier : mModifiers) {
-+            if (modifier instanceof HdrBrightnessModifier hdrModifier) {
-+                return hdrModifier.isHdrLayerPresent();
-+            }
-+        }
-+        return false;
-+    }
-
-     public BrightnessClamperController(Handler handler,
-             ClamperChangeListener clamperChangeListener, DisplayDeviceData data, Context context,
-@@ -183,6 +216,26 @@ public class BrightnessClamperController {
-             mModifiers.get(i).apply(request, builder);
-         }
-
-+        float deviceMax = Math.min(mDeviceThermalCap, mDeviceSdrCap);
-+        if (deviceMax < builder.getMaxBrightness()) {
-+            builder.setMaxBrightness(deviceMax);
-+            builder.setMinBrightness(Math.min(builder.getMinBrightness(), deviceMax));
-+            builder.setBrightnessMaxReason(mDeviceThermalCap < mDeviceSdrCap
-+                    ? BrightnessInfo.BRIGHTNESS_MAX_REASON_THERMAL
-+                    : BrightnessInfo.BRIGHTNESS_MAX_REASON_NONE);
-+        }
-+        if (builder.getBrightness() > deviceMax) {
-+            builder.getBrightnessReason().addModifier(
-+                    com.android.server.display.brightness.BrightnessReason.MODIFIER_THROTTLED);
-+        }
-+        builder.setBrightness(Math.min(builder.getBrightness(), deviceMax));
-+        if (mDeviceCapsConfigured
-+                && builder.getHdrBrightness() != DisplayBrightnessState.BRIGHTNESS_NOT_SET) {
-+            builder.setHdrBrightness(Math.min(builder.getHdrBrightness(),
-+                    Math.min(builder.getMaxBrightness(), getDeviceHdrBrightnessCap())));
-+        }
-+        if (mDeviceCapChanged) builder.setIsSlowChange(false);
-+        mDeviceCapChanged = false;
-         return builder.build();
-     }
-
-@@ -199,6 +252,8 @@ public class BrightnessClamperController {
-     public void dump(PrintWriter writer) {
-         writer.println("BrightnessClamperController:");
-         IndentingPrintWriter ipw = new IndentingPrintWriter(writer, "    ");
-+        ipw.println("deviceCaps: thermal=" + mDeviceThermalCap + " sdr=" + mDeviceSdrCap
-+                + " hdr=" + mDeviceHdrCap + " configured=" + mDeviceCapsConfigured);
-         mLightSensorController.dump(ipw);
-         mModifiers.forEach(modifier -> modifier.dump(ipw));
-     }
-@@ -237,6 +292,17 @@ public class BrightnessClamperController {
-     private void recalculateModifiersState() {
-         ModifiersAggregatedState newAggregatedState = new ModifiersAggregatedState();
-         mStatefulModifiers.forEach((modifier) -> modifier.applyStateChange(newAggregatedState));
-+        float deviceMax = Math.min(mDeviceThermalCap, mDeviceSdrCap);
-+        if (deviceMax < newAggregatedState.mMaxBrightness) {
-+            newAggregatedState.mMaxBrightness = deviceMax;
-+            newAggregatedState.mMinBrightness = Math.min(
-+                    newAggregatedState.mMinBrightness, deviceMax);
-+            newAggregatedState.mMaxBrightnessReason = mDeviceThermalCap < mDeviceSdrCap
-+                    ? BrightnessInfo.BRIGHTNESS_MAX_REASON_THERMAL
-+                    : BrightnessInfo.BRIGHTNESS_MAX_REASON_NONE;
-+        }
-+        newAggregatedState.mMaxHdrBrightness = Math.min(
-+                newAggregatedState.mMaxHdrBrightness, getDeviceHdrBrightnessCap());
-
-         if (needToNotifyExternalListener(mModifiersAggregatedState, newAggregatedState)) {
-             mClamperChangeListenerExternal.onChanged();
-diff --git a/services/core/java/com/android/server/display/brightness/clamper/HdrBrightnessModifier.java b/services/core/java/com/android/server/display/brightness/clamper/HdrBrightnessModifier.java
-index 180abc67ad8e36a52130e1928e00e7f7445ec909..2c0d15fa95a988c906add7964c6ea60fe89b1028 100644
---- a/services/core/java/com/android/server/display/brightness/clamper/HdrBrightnessModifier.java
-+++ b/services/core/java/com/android/server/display/brightness/clamper/HdrBrightnessModifier.java
-@@ -301,6 +301,10 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
-         return mHdrBrightnessData != null && !mHdrBrightnessData.maxBrightnessLimits.isEmpty();
-     }
-
-+    boolean isHdrLayerPresent() {
-+        return mHdrLayerSize != DEFAULT_HDR_LAYER_SIZE;
-+    }
-+
-     private void scheduleMaxBrightnessUpdate(float desiredMaxBrightness, HdrBrightnessData data) {
-         if (mMaxBrightness == desiredMaxBrightness) {
-             mPendingMaxBrightness = mMaxBrightness;
-diff --git a/services/proguard.flags b/services/proguard.flags
-index 007695c6b50d676d95338f1a49da0d20a725bc95..bcbb74b22576c922c0854b0566c4b0bbab1db3f2 100644
---- a/services/proguard.flags
-+++ b/services/proguard.flags
-@@ -154,3 +154,10 @@
- -keep class com.google.android.submerge.** {
-     *;
- }
-+
-+# Optional device display policies live in a separate system-server JAR.
-+-keep interface com.android.server.display.DeviceAmbientPolicy { *; }
-+-keep class com.android.server.display.DeviceAmbientPolicy$** { *; }
-+-keep interface com.android.server.display.DeviceBrightnessPolicy { *; }
-+-keep class com.android.server.display.DeviceBrightnessPolicy$** { *; }
-+-keep interface com.android.server.display.DeviceBrightnessRampPolicy { *; }
+ 
+     private class SettingsObserver extends ContentObserver {
+         SettingsObserver(Handler handler) {
 diff --git a/services/core/java/com/android/server/display/DeviceAmbientPolicy.java b/services/core/java/com/android/server/display/DeviceAmbientPolicy.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..11e028055a314e02c6ca5154ff91119b5f46b26d
+index 0000000..11e0280
 --- /dev/null
 +++ b/services/core/java/com/android/server/display/DeviceAmbientPolicy.java
 @@ -0,0 +1,73 @@
@@ -1075,10 +538,10 @@ index 0000000000000000000000000000000000000000..11e028055a314e02c6ca5154ff91119b
 +}
 diff --git a/services/core/java/com/android/server/display/DeviceBrightnessPolicy.java b/services/core/java/com/android/server/display/DeviceBrightnessPolicy.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..2057b2405c0ef2fb56fea62cc74657f77df90058
+index 0000000..8fdff0d
 --- /dev/null
 +++ b/services/core/java/com/android/server/display/DeviceBrightnessPolicy.java
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,31 @@
 +/*
 + * Copyright (C) 2026 The Android Open Source Project
 + * SPDX-License-Identifier: Apache-2.0
@@ -1097,6 +560,8 @@ index 0000000000000000000000000000000000000000..2057b2405c0ef2fb56fea62cc74657f7
 +    void update(boolean interactive, boolean automatic, float ambientLux,
 +            boolean hdrLayerPresent);
 +    Limits getLimits();
++    /** Vendor Dolby processing can produce SDR-tagged buffers that still need HDR backlight. */
++    default boolean isDolbyVisionActive() { return false; }
 +    void stop();
 +    void dump(PrintWriter writer);
 +
@@ -1110,7 +575,7 @@ index 0000000000000000000000000000000000000000..2057b2405c0ef2fb56fea62cc74657f7
 +}
 diff --git a/services/core/java/com/android/server/display/DeviceBrightnessRampPolicy.java b/services/core/java/com/android/server/display/DeviceBrightnessRampPolicy.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..5388acb1cb569e2075cf13e5743081e53e2ed1d3
+index 0000000..5388acb
 --- /dev/null
 +++ b/services/core/java/com/android/server/display/DeviceBrightnessRampPolicy.java
 @@ -0,0 +1,27 @@
@@ -1141,3 +606,655 @@ index 0000000000000000000000000000000000000000..5388acb1cb569e2075cf13e5743081e5
 +    float getRate(String propertyName, float transitionStartLinearBrightness,
 +            float currentLinearBrightness, float targetLinearBrightness);
 +}
+diff --git a/services/core/java/com/android/server/display/DisplayPowerController.java b/services/core/java/com/android/server/display/DisplayPowerController.java
+index 1a24d60..f1ff0ba 100644
+--- a/services/core/java/com/android/server/display/DisplayPowerController.java
++++ b/services/core/java/com/android/server/display/DisplayPowerController.java
+@@ -386,6 +386,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+     private final BrightnessRangeController mBrightnessRangeController;
+ 
+     private final BrightnessClamperController mBrightnessClamperController;
++    private DeviceBrightnessPolicy mDeviceBrightnessPolicy;
++    private boolean mDeviceBrightnessPolicyConfigured;
++    private DeviceBrightnessRampPolicy mDeviceBrightnessRampPolicy;
+ 
+     private final Runnable mOnBrightnessChangeRunnable;
+ 
+@@ -973,6 +976,33 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+     }
+ 
+     private void initialize(int displayState) {
++        if (mDisplayId == Display.DEFAULT_DISPLAY && mIsDisplayInternal) {
++            String name = mContext.getString(R.string.config_deviceBrightnessPolicy);
++            mDeviceBrightnessPolicyConfigured = !name.isEmpty();
++            if (mDeviceBrightnessPolicyConfigured) {
++                try {
++                    mDeviceBrightnessPolicy = (DeviceBrightnessPolicy) mContext.getClassLoader()
++                            .loadClass(name).getConstructor(Context.class, Handler.class,
++                                    Runnable.class)
++                            .newInstance(mContext, mHandler, (Runnable) this::sendUpdatePowerState);
++                } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
++                    Slog.e(mTag, "Unable to load device brightness policy; HBM disabled", e);
++                }
++            }
++        }
++        if (mDisplayId == Display.DEFAULT_DISPLAY && mIsDisplayInternal) {
++            String name = mContext.getString(R.string.config_deviceBrightnessRampPolicy);
++            if (!name.isEmpty()) {
++                try {
++                    mDeviceBrightnessRampPolicy = (DeviceBrightnessRampPolicy) mContext
++                            .getClassLoader().loadClass(name)
++                            .getConstructor(Context.class, DisplayDeviceConfig.class)
++                            .newInstance(mContext, mDisplayDeviceConfig);
++                } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
++                    Slog.e(mTag, "Unable to load device brightness ramp policy", e);
++                }
++            }
++        }
+         mPowerState = mInjector.getDisplayPowerState(mBlanker,
+                 mColorFadeEnabled ? new ColorFade(mDisplayId) : null, mDisplayId, displayState);
+ 
+@@ -1151,6 +1181,20 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+                     screenBrightnessThresholdsIdle, mContext, mBrightnessRangeController,
+                     mBrightnessClamperController, mDisplayDeviceConfig.getAmbientHorizonShort(),
+                     mDisplayDeviceConfig.getAmbientHorizonLong(), userLux, userNits, mFlags);
++            if (mDisplayId == Display.DEFAULT_DISPLAY && mIsDisplayInternal) {
++                String name = context.getString(R.string.config_deviceAmbientPolicy);
++                if (!name.isEmpty()) {
++                    try {
++                        DeviceAmbientPolicy policy = (DeviceAmbientPolicy) context.getClassLoader()
++                                .loadClass(name).getConstructor(Context.class, SensorManager.class,
++                                        Handler.class)
++                                .newInstance(context, mSensorManager, handler);
++                        mAutomaticBrightnessController.setDeviceAmbientPolicy(policy);
++                    } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
++                        Slog.e(mTag, "Unable to load device ambient policy", e);
++                    }
++                }
++            }
+             mDisplayBrightnessController.setUpAutoBrightness(
+                     mAutomaticBrightnessController, mSensorManager, mDisplayDeviceConfig, mHandler,
+                     defaultModeBrightnessMapper, mIsEnabled, mLeadDisplayId);
+@@ -1161,6 +1205,58 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         }
+     }
+ 
++    private void updateDeviceBrightnessCaps(int state, float ambientLux) {
++        if (!mDeviceBrightnessPolicyConfigured) return;
++        DeviceBrightnessPolicy.Limits limits = DeviceBrightnessPolicy.Limits.UNAVAILABLE;
++        boolean dolbyVisionActive = false;
++        if (mDeviceBrightnessPolicy != null) {
++            try {
++                mDeviceBrightnessPolicy.update(state == Display.STATE_ON,
++                        mAutomaticBrightnessStrategy.isAutoBrightnessEnabled(), ambientLux,
++                        mBrightnessClamperController.isHdrLayerPresent());
++                limits = mDeviceBrightnessPolicy.getLimits();
++                dolbyVisionActive = mDeviceBrightnessPolicy.isDolbyVisionActive();
++            } catch (RuntimeException e) {
++                Slog.e(mTag, "Device brightness policy failed; device caps unavailable", e);
++                stopDeviceBrightnessPolicy();
++            }
++        }
++        mBrightnessClamperController.setDolbyVisionActive(dolbyVisionActive);
++        float normal = mBrightnessRangeController.getNormalBrightnessMax();
++        float thermal = deviceCapFromNits(limits.thermalMaxNits(), PowerManager.BRIGHTNESS_MAX);
++        float sdr = deviceCapFromNits(limits.sdrMaxNits(), PowerManager.BRIGHTNESS_MAX);
++        float hdr = deviceCapFromBrightness(limits.hdrMaxBrightness(), normal);
++        mBrightnessClamperController.setDeviceBrightnessCaps(thermal, sdr, hdr);
++    }
++
++    private void stopDeviceBrightnessPolicy() {
++        DeviceBrightnessPolicy policy = mDeviceBrightnessPolicy;
++        mDeviceBrightnessPolicy = null;
++        if (policy == null) return;
++        try {
++            policy.stop();
++        } catch (RuntimeException e) {
++            Slog.e(mTag, "Device brightness policy cleanup failed", e);
++        }
++    }
++
++    private float deviceCapFromNits(float nits, float normal) {
++        return deviceCapFromNits(nits, normal, mDisplayDeviceConfig);
++    }
++
++    @VisibleForTesting
++    static float deviceCapFromNits(float nits, float normal, DisplayDeviceConfig config) {
++        if (nits == Float.POSITIVE_INFINITY) return PowerManager.BRIGHTNESS_MAX;
++        if (!Float.isFinite(nits) || nits < 0) return normal;
++        float cap = config.getBrightnessFromBacklight(config.getBacklightFromNits(nits));
++        return BrightnessUtils.isValidBrightnessValue(cap) ? cap : normal;
++    }
++
++    private float deviceCapFromBrightness(float brightness, float fallback) {
++        if (brightness == Float.POSITIVE_INFINITY) return PowerManager.BRIGHTNESS_MAX;
++        return BrightnessUtils.isValidBrightnessValue(brightness) ? brightness : fallback;
++    }
++
+     private void loadBrightnessRampRates() {
+         mBrightnessRampRateFastDecrease = mDisplayDeviceConfig.getBrightnessRampFastDecrease();
+         mBrightnessRampRateFastIncrease = mDisplayDeviceConfig.getBrightnessRampFastIncrease();
+@@ -1274,6 +1370,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         mDisplayPowerProximityStateController.cleanup();
+         mBrightnessRangeController.stop();
+         mBrightnessClamperController.stop();
++        stopDeviceBrightnessPolicy();
+         mDisplayBrightnessReporter.stop();
+         mHandler.removeCallbacksAndMessages(null);
+ 
+@@ -1426,6 +1523,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         // Note throttling effectively changes the allowed brightness range, so, similarly to HBM,
+         // we broadcast this change through setting.
+         final float unthrottledBrightnessState = rawBrightnessState;
++        updateDeviceBrightnessCaps(state, ambientLux);
+         DisplayBrightnessState clampedState = mBrightnessClamperController.clamp(
+                 displayBrightnessState, mPowerRequest,
+                 brightnessState, slowChange, /* displayState= */ state);
+@@ -1533,6 +1631,22 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+                 mBrightnessReasonTemp.addModifier(BrightnessReason.MODIFIER_HDR);
+             }
+ 
++            if (mDeviceBrightnessPolicyConfigured) {
++                // Legacy HBM HDR is calculated after native modifiers; do not let it escape
++                // the device or native thermal maximum. This does not alter FOD vendor extCmd.
++                animateValue = Math.min(animateValue, Math.min(clampedState.getMaxBrightness(),
++                        mBrightnessClamperController.getDeviceHdrBrightnessCap()));
++                hdrBrightness = animateValue;
++            }
++
++            if (clampedState.getHdrBrightness() != DisplayBrightnessState.BRIGHTNESS_NOT_SET
++                    && mBrightnessClamperController.isDolbyVisionActive()
++                    && !mBrightnessClamperController.isHdrLayerPresent()) {
++                // Dolby's SDR-tagged output is already mapped for the panel. Keep SDR dimming
++                // at unity so SurfaceFlinger does not undo the vendor backlight boost.
++                sdrAnimateValue = animateValue;
++            }
++
+             // if doze or suspend state is requested, we want to finish brightnes animation fast
+             // to allow state animation to start
+             if (mPowerRequest.policy == POLICY_DOZE
+@@ -1583,7 +1697,17 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+                     } else {
+                         rampSpeed = mBrightnessRampRateFastDecrease;
+                     }
+-                    animateScreenBrightness(animateValue, sdrAnimateValue, rampSpeed);
++                    final boolean armDeviceRampPolicy = mDeviceBrightnessRampPolicy != null
++                            && mDisplayId == Display.DEFAULT_DISPLAY
++                            && mIsDisplayInternal
++                            && mBrightnessReasonTemp.getReason()
++                            == BrightnessReason.REASON_AUTOMATIC
++                            && mBrightnessReasonTemp.getModifier() == 0
++                            && slowChange
++                            && !isHdrOnlyChange;
++                    animateScreenBrightness(animateValue, sdrAnimateValue, rampSpeed,
++                            /* ignoreAnimationLimits = */false,
++                            armDeviceRampPolicy ? mDeviceBrightnessRampPolicy : null);
+                 }
+             }
+ 
+@@ -2169,14 +2293,23 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+ 
+     private void animateScreenBrightness(float target, float sdrTarget, float rate,
+             boolean ignoreAnimationLimits) {
++        animateScreenBrightness(target, sdrTarget, rate, ignoreAnimationLimits, null);
++    }
++
++    private void animateScreenBrightness(float target, float sdrTarget, float rate,
++            boolean ignoreAnimationLimits, @Nullable DeviceBrightnessRampPolicy rampPolicy) {
+         if (DEBUG) {
+             Slog.d(mTag, "Animating brightness: target=" + target + ", sdrTarget=" + sdrTarget
+                     + ", rate=" + rate);
+         }
+         float luxDelta = mAutomaticBrightnessController == null ? INVALID_LUX
+                 : mAutomaticBrightnessController.getLuxDelta();
+-        if (mScreenBrightnessRampAnimator.animateTo(target, sdrTarget, rate,
+-                ignoreAnimationLimits, luxDelta)) {
++        boolean changed = rampPolicy == null
++                ? mScreenBrightnessRampAnimator.animateTo(target, sdrTarget, rate,
++                        ignoreAnimationLimits, luxDelta)
++                : mScreenBrightnessRampAnimator.animateTo(target, sdrTarget, rate,
++                        ignoreAnimationLimits, luxDelta, rampPolicy);
++        if (changed) {
+             Trace.traceCounter(Trace.TRACE_TAG_POWER, "TargetScreenBrightness", (int) target);
+ 
+             String propertyKey = "debug.tracing.screen_brightness";
+@@ -2633,6 +2766,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         if (mBrightnessClamperController != null) {
+             mBrightnessClamperController.dump(ipw);
+         }
++        if (mDeviceBrightnessPolicy != null) mDeviceBrightnessPolicy.dump(ipw);
+ 
+         pw.println();
+         if (mBrightnessRangeController != null) {
+diff --git a/services/core/java/com/android/server/display/RampAnimator.java b/services/core/java/com/android/server/display/RampAnimator.java
+index 1d8d082..171b101 100644
+--- a/services/core/java/com/android/server/display/RampAnimator.java
++++ b/services/core/java/com/android/server/display/RampAnimator.java
+@@ -49,6 +49,10 @@ class RampAnimator<T> {
+     // target in linear space
+     private float mTargetLinearValue;
+     private float mRate;
++    @Nullable
++    private DeviceBrightnessRampPolicy mDeviceBrightnessRampPolicy;
++    private float mTransitionStartLinearValue;
++    private float mAnimatedLinearValue;
+     private float mAnimationIncreaseMaxTimeSecs;
+     private float mAnimationDecreaseMaxTimeSecs;
+ 
+@@ -117,6 +121,11 @@ class RampAnimator<T> {
+      */
+     boolean setAnimationTarget(float targetLinear, float rate, boolean ignoreAnimationLimits,
+             float luxDelta) {
++        return setAnimationTarget(targetLinear, rate, ignoreAnimationLimits, luxDelta, null);
++    }
++
++    boolean setAnimationTarget(float targetLinear, float rate, boolean ignoreAnimationLimits,
++            float luxDelta, @Nullable DeviceBrightnessRampPolicy deviceBrightnessRampPolicy) {
+         float maxIncreaseTimeSecs = 0;
+         float maxDecreaseTimeSecs = 0;
+         if (!ignoreAnimationLimits) {
+@@ -131,12 +140,20 @@ class RampAnimator<T> {
+                 maxDecreaseTimeSecs = mAnimationDecreaseMaxTimeSecs;
+             }
+         }
+-        return setAnimationTarget(targetLinear, rate, maxIncreaseTimeSecs, maxDecreaseTimeSecs);
++        return setAnimationTarget(targetLinear, rate, maxIncreaseTimeSecs, maxDecreaseTimeSecs,
++                deviceBrightnessRampPolicy);
+     }
+ 
+     private boolean setAnimationTarget(float targetLinear, float rate,
+-            float maxIncreaseTimeSecs, float maxDecreaseTimeSecs) {
+-        mCurrentRampGamma = targetLinear > BrightnessUtils.convertGammaToLinear(mCurrentValue)
++            float maxIncreaseTimeSecs, float maxDecreaseTimeSecs,
++            @Nullable DeviceBrightnessRampPolicy deviceBrightnessRampPolicy) {
++        final boolean rebaseDeviceRamp = mDeviceBrightnessRampPolicy != null
++                || deviceBrightnessRampPolicy != null;
++        // The property is in physical linear brightness. Preserve it when entering/leaving the
++        // device path, including when A17 selects a different ramp gamma after a reversal.
++        final float currentLinear = rebaseDeviceRamp && !mFirstTime
++                ? mProperty.get(mObject) : BrightnessUtils.convertGammaToLinear(mCurrentValue);
++        mCurrentRampGamma = targetLinear > currentLinear
+                 ? mBrighteningRampGamma : mDarkeningRampGamma;
+         final float target;
+         // Convert the target from the linear into the HLG space.
+@@ -147,9 +164,19 @@ class RampAnimator<T> {
+             mCurrentRampGamma = 1.0f;
+             target = BrightnessUtils.convertLinearToGamma(targetLinear);
+         }
++        final boolean changed = (mTargetHlgValue != target);
++        if (rebaseDeviceRamp && !mFirstTime) {
++            mCurrentValue = convertLinearToAnimationSpace(currentLinear);
++            mAnimatedValue = mCurrentValue;
++            mAnimatedLinearValue = currentLinear;
++        }
++        if (changed || deviceBrightnessRampPolicy == null) {
++            mDeviceBrightnessRampPolicy = null;
++        }
+ 
+         // Immediately jump to the target the first time.
+         if (mFirstTime || rate <= 0) {
++            mDeviceBrightnessRampPolicy = null;
+             if (mFirstTime || target != mCurrentValue) {
+                 mFirstTime = false;
+                 mRate = 0;
+@@ -186,10 +213,19 @@ class RampAnimator<T> {
+             mRate = rate;
+         }
+ 
+-        final boolean changed = (mTargetHlgValue != target);
+         mTargetHlgValue = target;
+         mTargetLinearValue = targetLinear;
+ 
++        if (changed && target != mCurrentValue && deviceBrightnessRampPolicy != null) {
++            mTransitionStartLinearValue = currentLinear;
++            final float initialRate = getDeviceRate(deviceBrightnessRampPolicy,
++                    currentLinear, currentLinear, targetLinear);
++            if (isValidDeviceRate(initialRate)) {
++                mDeviceBrightnessRampPolicy = deviceBrightnessRampPolicy;
++                mAnimatedLinearValue = currentLinear;
++            }
++        }
++
+         // Start animating.
+         if (!mAnimating && target != mCurrentValue) {
+             mAnimating = true;
+@@ -223,24 +259,54 @@ class RampAnimator<T> {
+         mProperty.setValue(mObject, linearVal);
+     }
+ 
++    private float convertLinearToAnimationSpace(float linearValue) {
++        return BrightnessUtils.convertLinearToGamma(
++                (float) Math.pow(linearValue, 1.0f / mCurrentRampGamma));
++    }
++
+     void performNextAnimationStep(long frameTimeNanos) {
+         final float timeDelta = (frameTimeNanos - mLastFrameTimeNanos) * 0.000000001f;
+         mLastFrameTimeNanos = frameTimeNanos;
+ 
+-        // Advance the animated value towards the target at the specified rate
+-        // and clamp to the target. This gives us the new current value but
+-        // we keep the animated value around to allow for fractional increments
+-        // towards the target.
+-        final float scale = ValueAnimator.getDurationScale();
+-        if (scale == 0) {
+-            // Animation off.
+-            mAnimatedValue = mTargetHlgValue;
+-        } else {
+-            final float amount = timeDelta * mRate / scale;
+-            if (mTargetHlgValue > mCurrentValue) {
+-                mAnimatedValue = Math.min(mAnimatedValue + amount, mTargetHlgValue);
++        boolean usedDeviceRate = false;
++        if (mDeviceBrightnessRampPolicy != null) {
++            final float currentLinear = mAnimatedLinearValue;
++            final float deviceRate = getDeviceRate(mDeviceBrightnessRampPolicy,
++                    mTransitionStartLinearValue, currentLinear, mTargetLinearValue);
++            if (isValidDeviceRate(deviceRate)) {
++                final float scale = ValueAnimator.getDurationScale();
++                if (scale == 0) {
++                    mAnimatedLinearValue = mTargetLinearValue;
++                } else {
++                    final float amount = timeDelta * deviceRate / scale;
++                    mAnimatedLinearValue = mTargetLinearValue > currentLinear
++                            ? Math.min(currentLinear + amount, mTargetLinearValue)
++                            : Math.max(currentLinear - amount, mTargetLinearValue);
++                }
++                mAnimatedValue = mAnimatedLinearValue == mTargetLinearValue
++                        ? mTargetHlgValue : convertLinearToAnimationSpace(mAnimatedLinearValue);
++                usedDeviceRate = true;
++            } else {
++                mDeviceBrightnessRampPolicy = null;
++            }
++        }
++
++        if (!usedDeviceRate) {
++            // Advance the animated value towards the target at the specified rate
++            // and clamp to the target. This gives us the new current value but
++            // we keep the animated value around to allow for fractional increments
++            // towards the target.
++            final float scale = ValueAnimator.getDurationScale();
++            if (scale == 0) {
++                // Animation off.
++                mAnimatedValue = mTargetHlgValue;
+             } else {
+-                mAnimatedValue = Math.max(mAnimatedValue - amount, mTargetHlgValue);
++                final float amount = timeDelta * mRate / scale;
++                if (mTargetHlgValue > mCurrentValue) {
++                    mAnimatedValue = Math.min(mAnimatedValue + amount, mTargetHlgValue);
++                } else {
++                    mAnimatedValue = Math.max(mAnimatedValue - amount, mTargetHlgValue);
++                }
+             }
+         }
+         final float oldCurrentValue = mCurrentValue;
+@@ -253,6 +319,19 @@ class RampAnimator<T> {
+         }
+     }
+ 
++    private float getDeviceRate(DeviceBrightnessRampPolicy policy, float startLinear,
++            float currentLinear, float targetLinear) {
++        try {
++            return policy.getRate(mProperty.getName(), startLinear, currentLinear, targetLinear);
++        } catch (RuntimeException e) {
++            return Float.NaN;
++        }
++    }
++
++    private static boolean isValidDeviceRate(float rate) {
++        return Float.isFinite(rate) && rate > 0.0f;
++    }
++
+     public interface Listener {
+         void onAnimationEnd();
+     }
+@@ -318,10 +397,17 @@ class RampAnimator<T> {
+          */
+         public boolean animateTo(float linearFirstTarget, float linearSecondTarget, float rate,
+                 boolean ignoreAnimationLimits, float luxDelta) {
++            return animateTo(linearFirstTarget, linearSecondTarget, rate, ignoreAnimationLimits,
++                    luxDelta, null);
++        }
++
++        public boolean animateTo(float linearFirstTarget, float linearSecondTarget, float rate,
++                boolean ignoreAnimationLimits, float luxDelta,
++                @Nullable DeviceBrightnessRampPolicy deviceBrightnessRampPolicy) {
+             boolean animationTargetChanged = mFirst.setAnimationTarget(linearFirstTarget, rate,
+-                    ignoreAnimationLimits, luxDelta);
++                    ignoreAnimationLimits, luxDelta, deviceBrightnessRampPolicy);
+             animationTargetChanged |= mSecond.setAnimationTarget(linearSecondTarget, rate,
+-                    ignoreAnimationLimits, luxDelta);
++                    ignoreAnimationLimits, luxDelta, deviceBrightnessRampPolicy);
+             boolean shouldBeAnimating = isAnimating();
+ 
+             if (shouldBeAnimating != mAwaitingCallback) {
+diff --git a/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java b/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java
+index 48400a0..bbb200f 100644
+--- a/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java
++++ b/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java
+@@ -93,6 +93,54 @@ public class BrightnessClamperController {
+             };
+ 
+     private volatile boolean mStarted = false;
++    private float mDeviceThermalCap = PowerManager.BRIGHTNESS_MAX;
++    private float mDeviceSdrCap = PowerManager.BRIGHTNESS_MAX;
++    private float mDeviceHdrCap = PowerManager.BRIGHTNESS_MAX;
++    private boolean mDeviceCapChanged;
++    private boolean mDeviceCapsConfigured;
++    private boolean mDolbyVisionActive;
++
++    public boolean isDolbyVisionActive() {
++        return mDolbyVisionActive;
++    }
++
++    public void setDolbyVisionActive(boolean active) {
++        if (mDolbyVisionActive == active) return;
++        mDolbyVisionActive = active;
++        for (BrightnessStateModifier modifier : mModifiers) {
++            if (modifier instanceof HdrBrightnessModifier hdrModifier) {
++                hdrModifier.setDolbyVisionActive(active);
++            }
++        }
++    }
++
++    /** Device limits participate in the native range, after all native modifiers. */
++    public void setDeviceBrightnessCaps(float thermalCap, float sdrCap, float hdrCap) {
++        mDeviceCapsConfigured = true;
++        if (mDeviceThermalCap == thermalCap && mDeviceSdrCap == sdrCap
++                && mDeviceHdrCap == hdrCap) return;
++        mDeviceCapChanged = thermalCap < mDeviceThermalCap || sdrCap < mDeviceSdrCap
++                || hdrCap < mDeviceHdrCap;
++        mDeviceThermalCap = thermalCap;
++        mDeviceSdrCap = sdrCap;
++        mDeviceHdrCap = hdrCap;
++        recalculateModifiersState();
++    }
++
++    /** Also used by DPC's legacy HBM HDR path, which runs after clamp(). */
++    public float getDeviceHdrBrightnessCap() {
++        return Math.min(mDeviceThermalCap, mDeviceHdrCap);
++    }
++
++    /** Raw SurfaceFlinger HDR-layer presence, independent of whether HDR boost is enabled. */
++    public boolean isHdrLayerPresent() {
++        for (BrightnessStateModifier modifier : mModifiers) {
++            if (modifier instanceof HdrBrightnessModifier hdrModifier) {
++                return hdrModifier.isHdrLayerPresent();
++            }
++        }
++        return false;
++    }
+ 
+     public BrightnessClamperController(Handler handler,
+             ClamperChangeListener clamperChangeListener, DisplayDeviceData data, Context context,
+@@ -183,6 +231,26 @@ public class BrightnessClamperController {
+             mModifiers.get(i).apply(request, builder);
+         }
+ 
++        float deviceMax = Math.min(mDeviceThermalCap, mDeviceSdrCap);
++        if (deviceMax < builder.getMaxBrightness()) {
++            builder.setMaxBrightness(deviceMax);
++            builder.setMinBrightness(Math.min(builder.getMinBrightness(), deviceMax));
++            builder.setBrightnessMaxReason(mDeviceThermalCap < mDeviceSdrCap
++                    ? BrightnessInfo.BRIGHTNESS_MAX_REASON_THERMAL
++                    : BrightnessInfo.BRIGHTNESS_MAX_REASON_NONE);
++        }
++        if (builder.getBrightness() > deviceMax) {
++            builder.getBrightnessReason().addModifier(
++                    com.android.server.display.brightness.BrightnessReason.MODIFIER_THROTTLED);
++        }
++        builder.setBrightness(Math.min(builder.getBrightness(), deviceMax));
++        if (mDeviceCapsConfigured
++                && builder.getHdrBrightness() != DisplayBrightnessState.BRIGHTNESS_NOT_SET) {
++            builder.setHdrBrightness(Math.min(builder.getHdrBrightness(),
++                    Math.min(builder.getMaxBrightness(), getDeviceHdrBrightnessCap())));
++        }
++        if (mDeviceCapChanged) builder.setIsSlowChange(false);
++        mDeviceCapChanged = false;
+         return builder.build();
+     }
+ 
+@@ -199,6 +267,8 @@ public class BrightnessClamperController {
+     public void dump(PrintWriter writer) {
+         writer.println("BrightnessClamperController:");
+         IndentingPrintWriter ipw = new IndentingPrintWriter(writer, "    ");
++        ipw.println("deviceCaps: thermal=" + mDeviceThermalCap + " sdr=" + mDeviceSdrCap
++                + " hdr=" + mDeviceHdrCap + " configured=" + mDeviceCapsConfigured);
+         mLightSensorController.dump(ipw);
+         mModifiers.forEach(modifier -> modifier.dump(ipw));
+     }
+@@ -237,6 +307,17 @@ public class BrightnessClamperController {
+     private void recalculateModifiersState() {
+         ModifiersAggregatedState newAggregatedState = new ModifiersAggregatedState();
+         mStatefulModifiers.forEach((modifier) -> modifier.applyStateChange(newAggregatedState));
++        float deviceMax = Math.min(mDeviceThermalCap, mDeviceSdrCap);
++        if (deviceMax < newAggregatedState.mMaxBrightness) {
++            newAggregatedState.mMaxBrightness = deviceMax;
++            newAggregatedState.mMinBrightness = Math.min(
++                    newAggregatedState.mMinBrightness, deviceMax);
++            newAggregatedState.mMaxBrightnessReason = mDeviceThermalCap < mDeviceSdrCap
++                    ? BrightnessInfo.BRIGHTNESS_MAX_REASON_THERMAL
++                    : BrightnessInfo.BRIGHTNESS_MAX_REASON_NONE;
++        }
++        newAggregatedState.mMaxHdrBrightness = Math.min(
++                newAggregatedState.mMaxHdrBrightness, getDeviceHdrBrightnessCap());
+ 
+         if (needToNotifyExternalListener(mModifiersAggregatedState, newAggregatedState)) {
+             mClamperChangeListenerExternal.onChanged();
+diff --git a/services/core/java/com/android/server/display/brightness/clamper/HdrBrightnessModifier.java b/services/core/java/com/android/server/display/brightness/clamper/HdrBrightnessModifier.java
+index 180abc6..3bcf375 100644
+--- a/services/core/java/com/android/server/display/brightness/clamper/HdrBrightnessModifier.java
++++ b/services/core/java/com/android/server/display/brightness/clamper/HdrBrightnessModifier.java
+@@ -94,6 +94,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
+ 
+     private float mMaxDesiredHdrRatio = DEFAULT_MAX_HDR_SDR_RATIO;
+     private float mHdrLayerSize = DEFAULT_HDR_LAYER_SIZE;
++    private boolean mDolbyVisionActive;
+ 
+     private float mAmbientLux = INVALID_LUX;
+ 
+@@ -149,6 +150,11 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
+         if (mMode == Mode.NO_HDR) {
+             return;
+         }
++        if (mDolbyVisionActive && !isHdrLayerPresent()
++                && (request.policy != DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT
++                || request.lowPowerMode)) {
++            return;
++        }
+         if (mMode == Mode.OVERRIDE_HDR && mHdrBoostOverride != null) {
+             float hdrBrightness = mDisplayDeviceConfig.getHdrBrightnessFromSdr(
+                     stateBuilder.getBrightness(), mHdrBoostOverride.sdrHdrRatio());
+@@ -161,7 +167,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
+             mTransitionRate = CUSTOM_ANIMATION_RATE_NOT_SET;
+         } else if (isNbmOrHbmHdr()) {
+             float hdrBrightness = mDisplayDeviceConfig.getHdrBrightnessFromSdr(
+-                    stateBuilder.getBrightness(), mMaxDesiredHdrRatio, getRatioScaleFactor(),
++                    stateBuilder.getBrightness(), getDesiredHdrRatio(), getRatioScaleFactor(),
+                     mHdrBrightnessData.sdrToHdrRatioSpline);
+             float maxBrightness = getMaxBrightness(mMode, mMaxBrightness, mHdrBrightnessData);
+             hdrBrightness = Math.min(hdrBrightness, maxBrightness);
+@@ -181,6 +187,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
+         pw.println("  mScreenSize=" + mScreenSize);
+         pw.println("  mMaxDesiredHdrRatio=" + mMaxDesiredHdrRatio);
+         pw.println("  mHdrLayerSize=" + mHdrLayerSize);
++        pw.println("  mDolbyVisionActive=" + mDolbyVisionActive);
+         pw.println("  mAmbientLux=" + mAmbientLux);
+         pw.println("  mLowPowerMode=" + mLowPowerMode);
+         pw.println("  mMode=" + mMode);
+@@ -274,7 +281,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
+             aggregatedState.mMaxDesiredHdrRatio = mHdrBoostOverride.sdrHdrRatio();
+             aggregatedState.mMaxHdrBrightness = mHdrBoostOverride.maxHdrBrightness();
+         } else if (isNbmOrHbmHdr() && mHdrBrightnessData != null) {
+-            aggregatedState.mMaxDesiredHdrRatio = mMaxDesiredHdrRatio;
++            aggregatedState.mMaxDesiredHdrRatio = getDesiredHdrRatio();
+             aggregatedState.mSdrHdrRatioSpline = mHdrBrightnessData.sdrToHdrRatioSpline;
+             aggregatedState.mMaxHdrBrightness = getMaxBrightness(
+                     mMode, mMaxBrightness, mHdrBrightnessData);
+@@ -301,6 +308,24 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
+         return mHdrBrightnessData != null && !mHdrBrightnessData.maxBrightnessLimits.isEmpty();
+     }
+ 
++    boolean isHdrLayerPresent() {
++        return mHdrLayerSize != DEFAULT_HDR_LAYER_SIZE;
++    }
++
++    void setDolbyVisionActive(boolean active) {
++        if (mDolbyVisionActive == active) return;
++        mDolbyVisionActive = active;
++        mMode = recalculateMode(mHdrBrightnessData, mHdrBoostOverride);
++        mTransitionRate = CUSTOM_ANIMATION_RATE_NOT_SET;
++        mClamperChangeListener.onChanged();
++    }
++
++    private float getDesiredHdrRatio() {
++        // SDR-tagged Dolby buffers supply no SF HDR ratio. Use the configured panel mapping.
++        return mDolbyVisionActive && mHdrBrightnessData != null
++                ? mHdrBrightnessData.highestHdrSdrRatio : mMaxDesiredHdrRatio;
++    }
++
+     private void scheduleMaxBrightnessUpdate(float desiredMaxBrightness, HdrBrightnessData data) {
+         if (mMaxBrightness == desiredMaxBrightness) {
+             mPendingMaxBrightness = mMaxBrightness;
+@@ -333,7 +358,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
+             return Mode.NO_HDR;
+         }
+         // no HDR layer present
+-        if (mHdrLayerSize == DEFAULT_HDR_LAYER_SIZE) {
++        if (!mDolbyVisionActive && mHdrLayerSize == DEFAULT_HDR_LAYER_SIZE) {
+             return Mode.NO_HDR;
+         }
+         // low power mode and not allowed in low power mode
+@@ -341,7 +366,8 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
+             return Mode.NO_HDR;
+         }
+         // HDR layer < minHdr % for Nbm
+-        if (mHdrLayerSize < mScreenSize * data.minimumHdrPercentOfScreenForNbm) {
++        if (!mDolbyVisionActive
++                && mHdrLayerSize < mScreenSize * data.minimumHdrPercentOfScreenForNbm) {
+             return Mode.NO_HDR;
+         }
+         // HDR brightness boost disabled from settings
+@@ -357,7 +383,8 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
+             return Mode.OVERRIDE_HDR;
+         }
+         // HDR layer < minHdr % for Hbm, and HDR layer >= that minHdr % for Nbm
+-        if (mHdrLayerSize < mScreenSize * data.minimumHdrPercentOfScreenForHbm) {
++        if (!mDolbyVisionActive
++                && mHdrLayerSize < mScreenSize * data.minimumHdrPercentOfScreenForHbm) {
+             return Mode.NBM_HDR;
+         }
+         // HDR layer > that minHdr % for Hbm
+diff --git a/services/proguard.flags b/services/proguard.flags
+index cfa96a9..69ea93f 100644
+--- a/services/proguard.flags
++++ b/services/proguard.flags
+@@ -143,3 +143,10 @@
+ -keep class com.google.android.submerge.** {
+     *;
+ }
++
++# Optional device display policies live in a separate system-server JAR.
++-keep interface com.android.server.display.DeviceAmbientPolicy { *; }
++-keep class com.android.server.display.DeviceAmbientPolicy$** { *; }
++-keep interface com.android.server.display.DeviceBrightnessPolicy { *; }
++-keep class com.android.server.display.DeviceBrightnessPolicy$** { *; }
++-keep interface com.android.server.display.DeviceBrightnessRampPolicy { *; }
