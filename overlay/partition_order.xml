@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<partition-order>
+    <partition name="system"/>
+    <partition name="system_ext"/>
+    <partition name="oem"/>
+    <partition name="vendor"/>
+    <partition name="odm"/>
+    <partition name="product"/>
+</partition-order>

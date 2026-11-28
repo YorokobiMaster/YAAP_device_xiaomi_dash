@@ -8,5 +8,5 @@
 
 int main() {
   return dash::runFastChargeService("vendor.lineage.health.IFastCharge/default",
-                                    "/data/misc/dash-health", "fast-charge");
+                                    "/data/misc/dash-fast-charge", "fast-charge");
 }

@@ -5,22 +5,27 @@
 
 package me.sandai.chargingspeed;
 
-import com.android.internal.lineage.health.HealthInterface;
+import android.os.RemoteException;
+import android.os.ServiceManager;
+
 import me.sandai.chargingspeed.ui.ChargingSpeedSwitch;
+import vendor.lineage.health.IFastCharge;
 
 public final class ChargingSpeedSettingsProvider extends ChargingSpeedSwitch {
-    @Override
-    protected boolean isSupported() {
-        return HealthInterface.getInstance(getContext()).isFastChargeSupported();
+    private static IFastCharge getService() {
+        return IFastCharge.Stub.asInterface(
+                ServiceManager.checkService(IFastCharge.DESCRIPTOR + "/default"));
     }
 
     @Override
-    protected int getMode() {
-        return HealthInterface.getInstance(getContext()).getFastChargeMode();
+    protected int getMode() throws RemoteException {
+        IFastCharge service = getService();
+        return service != null ? service.getFastChargeMode() : 0;
     }
 
     @Override
-    protected boolean setMode(int mode) {
-        return HealthInterface.getInstance(getContext()).setFastChargeMode(mode);
+    protected boolean setMode(int mode) throws RemoteException {
+        IFastCharge service = getService();
+        return service != null && service.setFastChargeMode(mode) == mode;
     }
 }

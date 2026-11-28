@@ -1,0 +1,12 @@
+// Copyright (C) 2026 YorokobiMaster
+// SPDX-License-Identifier: Apache-2.0
+
+runtime_resource_overlay {
+    name: "SettingsVanillaOverlay",
+    product_specific: true,
+    overrides: [
+        "SettingsOverlayVanilla",
+        // ThemePicker no longer uses icon_shape_preview_packages.
+        "ThemePickerOverlayVanilla",
+    ],
+}

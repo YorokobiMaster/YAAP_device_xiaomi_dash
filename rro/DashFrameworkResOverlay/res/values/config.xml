@@ -18,7 +18,7 @@
     <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">0.015748031</item>
 
     <!-- HyperOS points this at its proprietary AlwaysOnDisplay package, which
-         is absent from PA. Product overlays outrank the retained vendor
+         is absent from YAAP. Product overlays outrank the retained vendor
          overlay, so route doze back to SystemUI. -->
     <string name="config_dozeComponent" translatable="false">com.android.systemui/com.android.systemui.doze.DozeService</string>
 </resources>

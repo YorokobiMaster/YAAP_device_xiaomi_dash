@@ -9,3 +9,6 @@ PRODUCT_PACKAGES += \
 PRODUCT_SYSTEM_SERVER_JARS_EXTRA += system_ext:dash-fod
 
 DEVICE_PACKAGE_OVERLAYS += $(DEVICE_PATH)/fod/overlay
+
+# Compile the portrait PIN layout and its marker IDs into SystemUI.
+PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += $(DEVICE_PATH)/fod/overlay

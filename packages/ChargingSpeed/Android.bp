@@ -8,6 +8,7 @@ android_library {
     libs: ["SettingsLibTile"],
     static_libs: [
         "//hardware/xiaomi/dash:charging-speed-switch",
+        "vendor.lineage.health-V2-java",
     ],
     platform_apis: true,
 }

@@ -74,18 +74,18 @@
             settings:keywords="@*com.android.settings:string/keywords_battery_adaptive_preferences" />
     </com.android.settingslib.widget.UntitledPreferenceCategory>
 
+    <!-- Keep the provider's negative tile orders local to the charging section. -->
     <com.android.settingslib.widget.UntitledPreferenceCategory
-        android:key="charging_category">
-        <Preference
-            android:key="charging_control"
-            android:title="@*com.android.settings:string/charging_control_title"
-            android:summary="@*com.android.settings:string/charging_control_summary"
-            android:fragment="co.aospa.settings.lineage.health.ChargingControlSettings"
-            settings:controller="co.aospa.settings.lineage.health.ChargingControlPreferenceController" />
-    </com.android.settingslib.widget.UntitledPreferenceCategory>
+        android:key="charging_category" />
 
     <com.android.settingslib.widget.UntitledPreferenceCategory
         android:key="percentage_category">
+        <SwitchPreferenceCompat
+            android:key="battery_text_only"
+            android:title="@*com.android.settings:string/battery_text_only_title"
+            android:summary="@*com.android.settings:string/battery_text_only_summary"
+            settings:controller="com.android.settings.display.BatteryTextOnlyPreferenceController" />
+
         <SwitchPreferenceCompat
             android:key="status_bar_show_battery_percent"
             android:title="@*com.android.settings:string/battery_percentage"
@@ -97,5 +97,4 @@
         android:key="power_usage_footer"
         android:title="@*com.android.settings:string/battery_footer_summary"
         settings:searchable="false" />
-
 </PreferenceScreen>

@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/aospa_dash.mk
+    $(LOCAL_DIR)/yaap_dash.mk
 
 COMMON_LUNCH_CHOICES := \
-    aospa_dash-user \
-    aospa_dash-userdebug
+    yaap_dash-cp2a-user \
+    yaap_dash-cp2a-userdebug

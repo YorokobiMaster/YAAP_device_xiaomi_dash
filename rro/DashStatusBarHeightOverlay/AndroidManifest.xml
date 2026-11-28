@@ -6,7 +6,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="me.sandai.overlay.dash.statusbarheight">
 
-    <!-- Override AOSPAFrameworksOverlay without reprioritizing other device resources. -->
+    <!-- Override the common framework overlay without reprioritizing other device resources. -->
     <overlay
         android:isStatic="true"
         android:priority="700"

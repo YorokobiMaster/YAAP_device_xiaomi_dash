@@ -16,11 +16,13 @@ PRODUCT_SYSTEM_SERVER_JARS_EXTRA += system_ext:dash-displayfeature
 # Device features
 $(call inherit-product, $(DEVICE_PATH)/fod/fod.mk)
 $(call inherit-product, $(DEVICE_PATH)/display/brightness/brightness.mk)
+PRODUCT_PACKAGES += dash-fast-charge
+$(call soong_config_set,dash,charging_settings_lib,dash-charging-speed-settings)
 $(call inherit-product, $(DASH_HARDWARE_PATH)/power/power.mk)
 $(call inherit-product, $(DASH_HARDWARE_PATH)/ims/ims.mk)
 $(call inherit-product, $(DASH_HARDWARE_PATH)/esim/esim.mk)
 
-# PA's eSIM profile assistant.
+# eSIM profile assistant.
 PRODUCT_PACKAGES += OpenEUICC
 
 # Product additions
@@ -30,13 +32,28 @@ $(call inherit-product-if-exists, vendor/xiaomi/dash-miuicamera/miuicamera.mk)
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
 
-# Virtual A/B. The retained stock vendor supplies the runtime VABC properties.
+# A partial OTA updates the stock super layout in place.
+PRODUCT_BUILD_SUPER_PARTITION := false
+
+# Match the stock payload's zstd / COW v2 format.
+PRODUCT_VIRTUAL_AB_COMPRESSION_METHOD := zstd
+PRODUCT_VIRTUAL_AB_COW_VERSION := 2
+PRODUCT_VIRTUAL_AB_COMPRESSION_FACTOR := 4096
+$(call inherit-product, $(SRC_TARGET_DIR)/product/generic_ramdisk.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/virtual_ab_ota/vabc_features.mk)
 
+# The retained vendor image cannot carry these runtime settings.
+PRODUCT_SYSTEM_PROPERTIES += \
+    ro.virtual_ab.enabled=true \
+    ro.virtual_ab.compression.enabled=true \
+    ro.virtual_ab.userspace.snapshots.enabled=true \
+    ro.virtual_ab.batch_writes=true \
+    ro.virtual_ab.ublk.enabled=false
+
 PRODUCT_PACKAGES += \
-    snapuserd_ramdisk \
     update_engine \
     update_verifier
+PRODUCT_PACKAGES_DEBUG += update_engine_client
 
 # A performance flagship powered by a nerfed previous-gen MTK flagship SoC.
 PRODUCT_SHIPPING_API_LEVEL := 36
@@ -50,7 +67,9 @@ PRODUCT_BUILD_ODM_IMAGE := false
 PRODUCT_BUILD_ODM_DLKM_IMAGE := false
 PRODUCT_BUILD_VENDOR_IMAGE := false
 
-DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE := \
+PRODUCT_BUILD_GENERIC_OTA_PACKAGE := true
+
+DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
     $(DEVICE_PATH)/framework_compatibility_matrix.xml
 
 PRODUCT_SOONG_NAMESPACES += \
@@ -82,7 +101,6 @@ DEVICE_PACKAGE_OVERLAYS += \
 PRODUCT_PACKAGES += \
     DashFrameworkResOverlay \
     DashStatusBarHeightOverlay \
-    PinnerOverlay \
     DashSettingsOverlay \
     DashSettingsProviderOverlay \
     DashPocoGlobalSettingsProviderOverlay \
